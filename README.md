@@ -64,6 +64,8 @@ SPRING_DATA_REDIS_PASSWORD=<redis-password>
 JWT_SECRET=<strong-random-secret>
 JWT_EXPIRATION_MS=900000
 AI_SERVICE_URL=http://ai-service:8000
+# Optional: lets bulk question upload read files that aren't in the template format
+GEMINI_API_KEY=
 ```
 
 ## Running with Docker

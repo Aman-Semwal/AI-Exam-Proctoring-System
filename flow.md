@@ -106,6 +106,12 @@ sequenceDiagram
 
 2. **Add questions**: `POST /api/questions`, with type MCQ, DESCRIPTIVE or CODING (coding answers can be run through
    Judge0 via `POST /api/code/run`).
+   **Bulk upload**: in the Question Bank the examiner can upload a .docx or .pdf instead.
+   `POST /api/questions/bulk/parse` reads it without saving anything. A lenient template parser goes first
+   (sample file: `GET /api/questions/bulk/template`). Files outside the template, including scanned PDFs, fall back
+   to Gemini when `GEMINI_API_KEY` is set (10 AI reads per examiner per hour). The examiner checks and fixes every
+   draft in a preview, then `POST /api/questions/bulk` saves them all or none. Code: `question/bulk/`,
+   `components/questions/bulk/`.
 3. **Publish**: `PATCH /api/exams/{id}/publish`.
 4. **Assign students**: `POST /api/assignments` (or assign-all). **Assign a proctor**: `POST /api/exams/{id}/proctors`.
 
