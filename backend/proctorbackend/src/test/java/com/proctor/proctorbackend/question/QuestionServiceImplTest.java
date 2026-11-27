@@ -10,6 +10,9 @@ import com.proctor.proctorbackend.user.User;
 import com.proctor.proctorbackend.user.UserRepository;
 import com.proctor.proctorbackend.exam.Exam;
 import com.proctor.proctorbackend.exam.ExamRepository;
+import com.proctor.proctorbackend.common.exception.BulkValidationException;
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveItemError;
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveRequest;
 import com.proctor.proctorbackend.question.dto.QuestionRequest;
 import com.proctor.proctorbackend.question.dto.QuestionResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +22,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -267,5 +271,95 @@ class QuestionServiceImplTest {
 
         assertThrows(UnauthorizedException.class, () -> service.deleteQuestion(1L, "u@x.com"));
         verify(questionRepository, never()).delete(any());
+    }
+
+    // ------------------------------------------------------------ bulk create
+
+    private BulkSaveRequest bulk(QuestionRequest... items) {
+        BulkSaveRequest r = new BulkSaveRequest();
+        r.setExamId(10L);
+        r.setQuestions(List.of(items));
+        return r;
+    }
+
+    private QuestionRequest tfRequest(String answer) {
+        QuestionRequest req = new QuestionRequest();
+        req.setExamId(10L);
+        req.setQuestionType(QuestionType.TRUE_FALSE);
+        req.setQuestionText("Sky is blue");
+        req.setCorrectOption(answer);
+        req.setMarks(1);
+        return req;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Question> capturedSaveAll() {
+        org.mockito.ArgumentCaptor<List<Question>> captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(questionRepository).saveAll(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void createQuestions_savesAll() {
+        when(examRepository.findById(10L)).thenReturn(Optional.of(exam));
+        when(questionRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<QuestionResponse> out = service.createQuestions(
+                bulk(mcqRequest(), tfRequest("true"), mcqRequest()), "u@x.com");
+
+        assertEquals(3, out.size());
+        List<Question> saved = capturedSaveAll();
+        assertEquals(3, saved.size());
+        assertEquals("True", saved.get(1).getCorrectOption());
+        assertEquals("COMMON", saved.get(0).getTrack());
+        verify(questionRepository, never()).save(any());
+    }
+
+    @Test
+    void createQuestions_reportsEveryBadIndex() {
+        when(examRepository.findById(10L)).thenReturn(Optional.of(exam));
+        QuestionRequest noAnswer = mcqRequest();
+        noAnswer.setCorrectOption(null);
+
+        BulkValidationException ex = assertThrows(BulkValidationException.class, () -> service.createQuestions(
+                bulk(mcqRequest(), noAnswer, mcqRequest(), tfRequest("maybe")), "u@x.com"));
+
+        assertEquals(List.of(
+                new BulkSaveItemError(1, "MCQ question requires a correctOption"),
+                new BulkSaveItemError(3, "TRUE_FALSE question requires correctOption to be 'True' or 'False'")),
+                ex.getErrors());
+        verify(questionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createQuestions_examIdMismatch() {
+        when(examRepository.findById(10L)).thenReturn(Optional.of(exam));
+        QuestionRequest other = mcqRequest();
+        other.setExamId(99L);
+
+        BulkValidationException ex = assertThrows(BulkValidationException.class,
+                () -> service.createQuestions(bulk(mcqRequest(), other), "u@x.com"));
+
+        assertEquals(List.of(new BulkSaveItemError(1, "Question belongs to a different exam")), ex.getErrors());
+        verify(questionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createQuestions_otherOrgForbidden() {
+        Exam foreign = Exam.builder().id(10L).title("Other").organization(orgB).build();
+        when(examRepository.findById(10L)).thenReturn(Optional.of(foreign));
+
+        assertThrows(UnauthorizedException.class, () -> service.createQuestions(bulk(mcqRequest()), "u@x.com"));
+        verify(questionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void saveAll_onlyInserts() {
+        when(examRepository.findById(10L)).thenReturn(Optional.of(exam));
+        when(questionRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.createQuestions(bulk(mcqRequest(), mcqRequest()), "u@x.com");
+
+        assertTrue(capturedSaveAll().stream().allMatch(q -> q.getId() == null));
     }
 }

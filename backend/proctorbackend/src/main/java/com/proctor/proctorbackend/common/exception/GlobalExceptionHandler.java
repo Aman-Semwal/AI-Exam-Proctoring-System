@@ -3,6 +3,7 @@ package com.proctor.proctorbackend.common.exception;
 import com.proctor.proctorbackend.common.response.ApiResponse;
 import com.proctor.proctorbackend.proctoring.AiServiceUnavailableException;
 import com.proctor.proctorbackend.question.bulk.QuestionAiUnavailableException;
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveItemError;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -31,6 +33,17 @@ public class GlobalExceptionHandler {
         log.debug("Bad request: {}", sanitize(ex.getMessage()));
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(BulkValidationException.class)
+    public ResponseEntity<ApiResponse<List<BulkSaveItemError>>> handleBulkValidation(BulkValidationException ex) {
+        log.debug("Bulk save rejected: {} invalid item(s)", ex.getErrors().size());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.<List<BulkSaveItemError>>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(ex.getErrors())
+                        .build());
     }
 
     @ExceptionHandler(UnauthorizedException.class)

@@ -1,5 +1,6 @@
 package com.proctor.proctorbackend.question;
 
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveRequest;
 import com.proctor.proctorbackend.question.dto.QuestionRequest;
 import com.proctor.proctorbackend.question.dto.QuestionResponse;
 
@@ -26,6 +27,15 @@ import java.util.List;
 public interface QuestionService {
 
     QuestionResponse createQuestion(QuestionRequest request, String requesterEmail);
+
+    /**
+     * Saves many questions to one exam, all or nothing. Each item gets the same checks as
+     * {@link #createQuestion}.
+     *
+     * @throws com.proctor.proctorbackend.common.exception.BulkValidationException listing every
+     *         invalid item by index; nothing is saved in that case
+     */
+    List<QuestionResponse> createQuestions(BulkSaveRequest request, String requesterEmail);
 
     QuestionResponse getQuestionById(Long id, boolean includeAnswer, String requesterEmail);
 

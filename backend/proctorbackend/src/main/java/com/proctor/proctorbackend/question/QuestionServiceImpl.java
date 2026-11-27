@@ -3,10 +3,13 @@ package com.proctor.proctorbackend.question;
 import com.proctor.proctorbackend.assignment.ExamAssignmentRepository;
 import com.proctor.proctorbackend.common.enums.Role;
 import com.proctor.proctorbackend.common.exception.BadRequestException;
+import com.proctor.proctorbackend.common.exception.BulkValidationException;
 import com.proctor.proctorbackend.common.exception.ResourceNotFoundException;
 import com.proctor.proctorbackend.common.exception.UnauthorizedException;
 import com.proctor.proctorbackend.exam.Exam;
 import com.proctor.proctorbackend.exam.ExamRepository;
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveItemError;
+import com.proctor.proctorbackend.question.bulk.dto.BulkSaveRequest;
 import com.proctor.proctorbackend.question.dto.QuestionRequest;
 import com.proctor.proctorbackend.question.dto.QuestionResponse;
 import com.proctor.proctorbackend.session.ExamSession;
@@ -17,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -41,18 +45,47 @@ public class QuestionServiceImpl implements QuestionService {
 
         validateByType(request);
 
-        Question question = Question.builder()
+        return toResponse(questionRepository.save(toEntity(request, exam)), true);
+    }
+
+    @Override
+    @Transactional
+    public List<QuestionResponse> createQuestions(BulkSaveRequest request, String requesterEmail) {
+        Exam exam = examRepository.findById(request.getExamId())
+                .orElseThrow(() -> new ResourceNotFoundException("Exam", request.getExamId()));
+        validateStaffExamAccess(getUserByEmail(requesterEmail), exam);
+
+        List<QuestionRequest> items = request.getQuestions();
+        List<BulkSaveItemError> errors = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            QuestionRequest item = items.get(i);
+            if (!exam.getId().equals(item.getExamId())) {
+                errors.add(new BulkSaveItemError(i, "Question belongs to a different exam"));
+                continue;
+            }
+            try {
+                validateByType(item);
+            } catch (BadRequestException e) {
+                errors.add(new BulkSaveItemError(i, e.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) throw new BulkValidationException(errors);
+
+        List<Question> entities = items.stream().map(item -> toEntity(item, exam)).toList();
+        return questionRepository.saveAll(entities).stream().map(q -> toResponse(q, true)).toList();
+    }
+
+    private Question toEntity(QuestionRequest request, Exam exam) {
+        return Question.builder()
                 .exam(exam)
                 .questionType(request.getQuestionType())
                 .questionText(request.getQuestionText())
                 .options(buildOptions(request))
-            .correctOption(normalizeCorrectOption(request))
-            .metadata(request.getMetadata())
+                .correctOption(normalizeCorrectOption(request))
+                .metadata(request.getMetadata())
                 .marks(request.getMarks())
                 .track(request.getTrack() != null ? request.getTrack() : "COMMON")
                 .build();
-
-        return toResponse(questionRepository.save(question), true);
     }
 
     @Override
