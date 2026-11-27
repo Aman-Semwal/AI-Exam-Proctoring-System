@@ -1,0 +1,185 @@
+package com.proctor.proctorbackend.question.bulk;
+
+import com.proctor.proctorbackend.common.exception.BadRequestException;
+import com.proctor.proctorbackend.question.bulk.dto.ExtractedDocument;
+import com.proctor.proctorbackend.question.bulk.dto.ExtractedDocument.DocKind;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.poi.xwpf.usermodel.XWPFAbstractNum;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFNumbering;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.junit.jupiter.api.Test;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTAbstractNum;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTLvl;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STNumberFormat;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class DocumentTextExtractorTest {
+
+    private final DocumentTextExtractor extractor = new DocumentTextExtractor();
+
+    // ---------- fixtures ----------
+
+    private static byte[] toBytes(XWPFDocument doc) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        doc.write(out);
+        doc.close();
+        return out.toByteArray();
+    }
+
+    private static void para(XWPFDocument doc, String text) {
+        doc.createParagraph().createRun().setText(text);
+    }
+
+    private static BigInteger numbering(XWPFDocument doc, long abstractId, STNumberFormat.Enum fmt, String lvlText) {
+        CTAbstractNum abs = CTAbstractNum.Factory.newInstance();
+        abs.setAbstractNumId(BigInteger.valueOf(abstractId));
+        CTLvl lvl = abs.addNewLvl();
+        lvl.setIlvl(BigInteger.ZERO);
+        lvl.addNewStart().setVal(BigInteger.ONE);
+        lvl.addNewNumFmt().setVal(fmt);
+        lvl.addNewLvlText().setVal(lvlText);
+        XWPFNumbering numbering = doc.createNumbering();
+        BigInteger absId = numbering.addAbstractNum(new XWPFAbstractNum(abs));
+        return numbering.addNum(absId);
+    }
+
+    private static void numbered(XWPFDocument doc, BigInteger numId, String text) {
+        XWPFParagraph p = doc.createParagraph();
+        p.setNumID(numId);
+        p.setNumILvl(BigInteger.ZERO);
+        p.createRun().setText(text);
+    }
+
+    private static byte[] pdf(String text) throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            if (text != null) {
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    cs.beginText();
+                    cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                    cs.newLineAtOffset(50, 700);
+                    cs.showText(text);
+                    cs.endText();
+                }
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void docx_plainParagraphs() throws IOException {
+        XWPFDocument doc = new XWPFDocument();
+        para(doc, "Q1. [MCQ] Hi");
+        para(doc, "A) x");
+        ExtractedDocument out = extractor.extract(toBytes(doc), "paper.docx");
+        assertThat(out.kind()).isEqualTo(DocKind.DOCX);
+        assertThat(out.hasTextLayer()).isTrue();
+        assertThat(out.text()).contains("Q1. [MCQ] Hi\nA) x");
+    }
+
+    @Test
+    void docx_tableCells() throws IOException {
+        XWPFDocument doc = new XWPFDocument();
+        para(doc, "Before table");
+        XWPFTable table = doc.createTable(2, 1);
+        table.getRow(0).getCell(0).setText("Q1. [TF] Sky is blue");
+        table.getRow(1).getCell(0).setText("Answer: True");
+        para(doc, "After table");
+        String text = extractor.extract(toBytes(doc), "paper.DOCX").text();
+        assertThat(text).containsSubsequence("Before table", "Q1. [TF] Sky is blue", "Answer: True", "After table");
+    }
+
+    @Test
+    void docx_autoNumberedList() throws IOException {
+        XWPFDocument doc = new XWPFDocument();
+        BigInteger questions = numbering(doc, 1, STNumberFormat.DECIMAL, "Q%1.");
+        BigInteger options = numbering(doc, 2, STNumberFormat.UPPER_LETTER, "%1)");
+        numbered(doc, questions, "Capital of France?");
+        numbered(doc, options, "Paris");
+        numbered(doc, options, "London");
+        para(doc, "Answer: A");
+        numbered(doc, questions, "Sky is blue.");
+        String text = extractor.extract(toBytes(doc), "paper.docx").text();
+        assertThat(text).containsSubsequence(
+                "Q1. Capital of France?", "A) Paris", "B) London", "Answer: A", "Q2. Sky is blue.");
+    }
+
+    @Test
+    void pdf_text() throws IOException {
+        ExtractedDocument out = extractor.extract(pdf("Q1. [TRUE_FALSE] Sky is blue"), "paper.pdf");
+        assertThat(out.kind()).isEqualTo(DocKind.PDF);
+        assertThat(out.hasTextLayer()).isTrue();
+        assertThat(out.text()).contains("Q1. [TRUE_FALSE] Sky is blue");
+    }
+
+    @Test
+    void pdf_noText() throws IOException {
+        ExtractedDocument out = extractor.extract(pdf(null), "scan.pdf");
+        assertThat(out.hasTextLayer()).isFalse();
+        assertThat(out.bytes()).isNotEmpty();
+    }
+
+    @Test
+    void rejects_txtRenamedToPdf() {
+        assertThatThrownBy(() -> extractor.extract("hello".getBytes(StandardCharsets.UTF_8), "a.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Only .docx and .pdf files are supported");
+    }
+
+    @Test
+    void rejects_pdfRenamedToDocx() throws IOException {
+        assertThatThrownBy(() -> extractor.extract(pdf("x"), "a.docx"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Only .docx and .pdf files are supported");
+    }
+
+    @Test
+    void rejects_otherExtension() throws IOException {
+        assertThatThrownBy(() -> extractor.extract(pdf("x"), "a.txt"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Only .docx and .pdf files are supported");
+    }
+
+    @Test
+    void rejects_docm() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("word/document.xml"));
+            zip.write("<w:document/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("word/vbaProject.bin"));
+            zip.write(new byte[]{1, 2, 3});
+            zip.closeEntry();
+        }
+        assertThatThrownBy(() -> extractor.extract(out.toByteArray(), "a.docx"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Files with macros are not supported");
+    }
+
+    @Test
+    void rejects_empty() {
+        assertThatThrownBy(() -> extractor.extract(new byte[0], "a.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The file is empty");
+    }
+}
