@@ -218,6 +218,52 @@ class DocumentTextExtractorTest {
                 .hasMessage("The file is too large once unpacked");
     }
 
+    /** A one-page PDF whose content stream has the given raw bytes and /Filter value. */
+    private static byte[] pdfWithRawContent(byte[] raw, org.apache.pdfbox.cos.COSBase filter) throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            org.apache.pdfbox.cos.COSStream cos = doc.getDocument().createCOSStream();
+            try (java.io.OutputStream os = cos.createRawOutputStream()) {
+                os.write(raw);
+            }
+            cos.setItem(org.apache.pdfbox.cos.COSName.FILTER, filter);
+            page.setContents(new org.apache.pdfbox.pdmodel.common.PDStream(cos));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    @Test
+    void rejects_pdfFilterChain() throws IOException {
+        org.apache.pdfbox.cos.COSArray chain = new org.apache.pdfbox.cos.COSArray();
+        chain.add(org.apache.pdfbox.cos.COSName.ASCII_HEX_DECODE);
+        chain.add(org.apache.pdfbox.cos.COSName.FLATE_DECODE);
+        byte[] bytes = pdfWithRawContent("789C030000000001>".getBytes(StandardCharsets.US_ASCII), chain);
+        assertThatThrownBy(() -> extractor.extract(bytes, "chain.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("This PDF uses a format that can't be read. Save it again as PDF, or upload the .docx");
+    }
+
+    @Test
+    void rejects_pdfLzwStream() throws IOException {
+        byte[] bytes = pdfWithRawContent(new byte[]{(byte) 0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, (byte) 0x85, 0x01},
+                org.apache.pdfbox.cos.COSName.LZW_DECODE);
+        assertThatThrownBy(() -> extractor.extract(bytes, "lzw.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("This PDF uses a format that can't be read. Save it again as PDF, or upload the .docx");
+    }
+
+    @Test
+    void rejects_pdfBrokenFlateStream() throws IOException {
+        byte[] bytes = pdfWithRawContent("definitely not zlib".getBytes(StandardCharsets.US_ASCII),
+                org.apache.pdfbox.cos.COSName.FLATE_DECODE);
+        assertThatThrownBy(() -> extractor.extract(bytes, "broken.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Could not read this PDF file");
+    }
+
     @Test
     void rejects_tooManyPdfPages() throws IOException {
         byte[] bytes;

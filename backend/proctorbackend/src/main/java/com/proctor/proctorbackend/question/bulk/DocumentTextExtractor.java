@@ -49,6 +49,13 @@ public class DocumentTextExtractor {
     static final int MAX_PDF_PAGES = 300;
     static final int MAX_TEXT_CHARS = 1_000_000;
 
+    static final String UNREADABLE_PDF =
+            "This PDF uses a format that can't be read. Save it again as PDF, or upload the .docx";
+    private static final java.util.Set<COSName> FLATE = java.util.Set.of(COSName.FLATE_DECODE, COSName.FLATE_DECODE_ABBREVIATION);
+    private static final java.util.Set<COSName> IMAGE_FILTERS = java.util.Set.of(
+            COSName.DCT_DECODE, COSName.DCT_DECODE_ABBREVIATION, COSName.JPX_DECODE,
+            COSName.CCITTFAX_DECODE, COSName.CCITTFAX_DECODE_ABBREVIATION, COSName.JBIG2_DECODE);
+
     public ExtractedDocument extract(byte[] bytes, String filename) {
         if (bytes == null || bytes.length == 0) {
             throw new BadRequestException("The file is empty");
@@ -131,12 +138,10 @@ public class DocumentTextExtractor {
         for (COSObjectKey key : new ArrayList<>(cos.getXrefTable().keySet())) {
             COSObject obj = cos.getObjectFromPool(key);
             if (obj == null || !(obj.getObject() instanceof COSStream stream)) continue;
-            COSBase filter = stream.getFilters();
-            boolean flate = COSName.FLATE_DECODE.equals(filter)
-                    || (filter instanceof COSArray arr && arr.size() > 0 && COSName.FLATE_DECODE.equals(arr.getObject(0)));
-            if (!flate) {
+            COSName filter = singleFilter(stream.getFilters());
+            if (filter == null) {
                 total += stream.getLength();
-            } else {
+            } else if (FLATE.contains(filter)) {
                 try (InputStream raw = stream.createRawInputStream();
                      InflaterInputStream in = new InflaterInputStream(raw)) {
                     int n;
@@ -144,12 +149,32 @@ public class DocumentTextExtractor {
                         total += n;
                         if (total > MAX_UNPACKED_BYTES) break;
                     }
-                } catch (java.util.zip.ZipException ignored) {
-                    // damaged stream: PDFBox will skip or reject it while extracting text
+                } catch (java.util.zip.ZipException e) {
+                    // fail closed: a stream we can't measure is a stream we don't decode
+                    throw new IOException("damaged Flate stream", e);
                 }
+            } else if (IMAGE_FILTERS.contains(filter)) {
+                // Images are never decoded by the text stripper; count them as stored.
+                total += stream.getLength();
+            } else {
+                throw new BadRequestException(UNREADABLE_PDF);
             }
             if (total > MAX_UNPACKED_BYTES) throw new BadRequestException("The file is too large once unpacked");
         }
+    }
+
+    /**
+     * @return the stream's only filter, or null when it has none
+     * @throws BadRequestException for filter chains, whose decoded size we can't bound cheaply
+     */
+    private static COSName singleFilter(COSBase filters) {
+        if (filters == null) return null;
+        if (filters instanceof COSName name) return name;
+        if (filters instanceof COSArray arr) {
+            if (arr.size() == 0) return null;
+            if (arr.size() == 1 && arr.getObject(0) instanceof COSName name) return name;
+        }
+        throw new BadRequestException(UNREADABLE_PDF);
     }
 
     // ---------------------------------------------------------------- DOCX
