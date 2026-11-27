@@ -75,6 +75,15 @@ public class QuestionServiceImpl implements QuestionService {
         return questionRepository.saveAll(entities).stream().map(q -> toResponse(q, true)).toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Exam requireStaffExam(Long examId, String requesterEmail) {
+        Exam exam = examRepository.findById(examId)
+                .orElseThrow(() -> new ResourceNotFoundException("Exam", examId));
+        validateStaffExamAccess(getUserByEmail(requesterEmail), exam);
+        return exam;
+    }
+
     private Question toEntity(QuestionRequest request, Exam exam) {
         return Question.builder()
                 .exam(exam)

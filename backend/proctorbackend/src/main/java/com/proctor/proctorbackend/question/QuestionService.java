@@ -1,5 +1,6 @@
 package com.proctor.proctorbackend.question;
 
+import com.proctor.proctorbackend.exam.Exam;
 import com.proctor.proctorbackend.question.bulk.dto.BulkSaveRequest;
 import com.proctor.proctorbackend.question.dto.QuestionRequest;
 import com.proctor.proctorbackend.question.dto.QuestionResponse;
@@ -36,6 +37,14 @@ public interface QuestionService {
      *         invalid item by index; nothing is saved in that case
      */
     List<QuestionResponse> createQuestions(BulkSaveRequest request, String requesterEmail);
+
+    /**
+     * Loads an exam the caller (staff) may manage: same organization, or SUPER_ADMIN.
+     *
+     * @throws com.proctor.proctorbackend.common.exception.ResourceNotFoundException if it doesn't exist
+     * @throws com.proctor.proctorbackend.common.exception.UnauthorizedException if it belongs to another org
+     */
+    Exam requireStaffExam(Long examId, String requesterEmail);
 
     QuestionResponse getQuestionById(Long id, boolean includeAnswer, String requesterEmail);
 

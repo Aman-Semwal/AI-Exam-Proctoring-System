@@ -362,4 +362,17 @@ class QuestionServiceImplTest {
 
         assertTrue(capturedSaveAll().stream().allMatch(q -> q.getId() == null));
     }
+
+    @Test
+    void requireStaffExam_returnsExamForSameOrg() {
+        when(examRepository.findById(10L)).thenReturn(Optional.of(exam));
+        assertSame(exam, service.requireStaffExam(10L, "u@x.com"));
+    }
+
+    @Test
+    void requireStaffExam_otherOrgForbidden() {
+        Exam foreign = Exam.builder().id(10L).title("Other").organization(orgB).build();
+        when(examRepository.findById(10L)).thenReturn(Optional.of(foreign));
+        assertThrows(UnauthorizedException.class, () -> service.requireStaffExam(10L, "u@x.com"));
+    }
 }
