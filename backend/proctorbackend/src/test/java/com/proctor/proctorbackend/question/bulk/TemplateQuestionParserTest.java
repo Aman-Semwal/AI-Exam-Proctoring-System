@@ -211,4 +211,25 @@ class TemplateQuestionParserTest {
         assertThat(r.blocksFound()).isEqualTo(250);
         assertThat(r.questions()).hasSize(200);
     }
+
+    @Test
+    void longPathologicalLines_parseQuickly() {
+        String spaces = " ".repeat(30_000);
+        String text = "Q1. [CODING] [Language: java] Add\n"
+                + "Test case:" + spaces + "1" + spaces + "x\n"          // no "=>": worst case for backtracking
+                + "Language:" + spaces + "x" + spaces + "y\n"
+                + "Test case: 1 2 => 3";
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+            DraftQuestion q = parser.parse(text).questions().get(0);
+            assertThat(q.getMetadata().get("testCases"))
+                    .isEqualTo(List.of(Map.of("input", "1 2", "expectedOutput", "3")));
+        });
+    }
+
+    @Test
+    void testCase_splitsOnFirstArrow_andTrims() {
+        DraftQuestion q = parser.parse("Q1. [CODING] [Language: java] Add\nTest case:   a => b => c  ").questions().get(0);
+        assertThat(q.getMetadata().get("testCases"))
+                .isEqualTo(List.of(Map.of("input", "a", "expectedOutput", "b => c")));
+    }
 }

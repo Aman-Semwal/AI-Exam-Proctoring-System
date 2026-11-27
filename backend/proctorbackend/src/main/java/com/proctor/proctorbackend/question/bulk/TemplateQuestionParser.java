@@ -34,8 +34,10 @@ public class TemplateQuestionParser {
     private static final Pattern OPTION = Pattern.compile("^\\s*\\(?([A-Ha-h])[).]\\s+(.+)$");
     private static final Pattern ANSWER = Pattern.compile("^\\s*(?:answer|ans|correct)\\s*[:\\-]\\s*(.+)$", CI);
     private static final Pattern MAX_WORDS = Pattern.compile("^\\s*max\\s*words\\s*:\\s*(\\d+)\\s*$", CI);
-    private static final Pattern TEST_CASE = Pattern.compile("^\\s*test\\s*case\\s*:\\s*(.*?)\\s*=>\\s*(.*?)\\s*$", CI);
-    private static final Pattern LANGUAGE_LINE = Pattern.compile("^\\s*language\\s*:\\s*(.+?)\\s*$", CI);
+    // Only the label is matched by regex; the rest is split and trimmed in code. Lazy groups
+    // followed by \s* backtrack quadratically on long lines of spaces.
+    private static final Pattern TEST_CASE = Pattern.compile("^\\s*test\\s*case\\s*:(.*)$", CI);
+    private static final Pattern LANGUAGE_LINE = Pattern.compile("^\\s*language\\s*:(.*)$", CI);
 
     private static final Map<String, QuestionType> TYPE_ALIASES = Map.ofEntries(
             Map.entry("MCQ", QuestionType.MCQ),
@@ -133,11 +135,14 @@ public class TemplateQuestionParser {
             } else if ((m = MAX_WORDS.matcher(line)).matches()) {
                 metadata.put("maxWords", Integer.parseInt(m.group(1)));
                 pastText = true;
-            } else if ((m = TEST_CASE.matcher(line)).matches()) {
-                testCases.add(Map.of("input", m.group(1), "expectedOutput", m.group(2)));
+            } else if ((m = TEST_CASE.matcher(line)).matches() && m.group(1).contains("=>")) {
+                String rest = m.group(1);
+                int arrow = rest.indexOf("=>");
+                testCases.add(Map.of("input", rest.substring(0, arrow).trim(),
+                        "expectedOutput", rest.substring(arrow + 2).trim()));
                 pastText = true;
-            } else if ((m = LANGUAGE_LINE.matcher(line)).matches()) {
-                metadata.put("language", m.group(1));
+            } else if ((m = LANGUAGE_LINE.matcher(line)).matches() && !m.group(1).isBlank()) {
+                metadata.put("language", m.group(1).trim());
                 pastText = true;
             } else if (OPTION.matcher(line).matches()) {
                 for (String[] option : splitOptions(line.trim())) {
