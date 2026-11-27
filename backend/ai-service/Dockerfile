@@ -7,7 +7,11 @@
 # dependency chain pulled in with them never end up in the final image.
 FROM python:3.11-slim AS onnx-export
 WORKDIR /export
-RUN pip install --no-cache-dir --timeout=300 \
+# The pip cache mount keeps already-downloaded wheels across failed builds
+# (a DNS blip mid-download otherwise restarts the ~200MB torch download).
+# It lives in BuildKit's cache, not in the image.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout=300 --retries=10 \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     torch torchvision \
     ultralytics onnx
@@ -17,8 +21,9 @@ RUN pip install --no-cache-dir --timeout=300 \
 # memory limits in testing), swap to the headless build: same `cv2` API
 # ultralytics needs for image I/O, none of the GUI dependencies, no
 # apt-get needed in this stage at all.
-RUN pip uninstall -y opencv-python && \
-    pip install --no-cache-dir opencv-python-headless
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip uninstall -y opencv-python && \
+    pip install --timeout=300 --retries=10 opencv-python-headless
 COPY scripts/export_yolo_onnx.py scripts/export_yolo_onnx.py
 COPY yolov8n.pt* ./
 RUN python scripts/export_yolo_onnx.py
@@ -37,7 +42,8 @@ RUN apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --timeout=300 --retries=5 -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout=300 --retries=10 -r requirements.txt
 
 COPY . .
 COPY --from=onnx-export /export/models/yolov8n.onnx models/yolov8n.onnx
@@ -58,4 +64,5 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 # ---- Stage 3: test image ----
 FROM runtime AS test
-RUN pip install --no-cache-dir --timeout=300 --retries=5 -r requirements-dev.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout=300 --retries=10 -r requirements-dev.txt
