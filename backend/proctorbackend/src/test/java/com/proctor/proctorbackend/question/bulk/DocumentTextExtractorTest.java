@@ -328,4 +328,57 @@ class DocumentTextExtractorTest {
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("The file is empty");
     }
+
+    /**
+     * A PDF whose cross-reference stream (read by PDFBox while loading, before any of our checks)
+     * inflates to {@code inflatedBytes}: four valid entries, then zeros.
+     */
+    private static byte[] xrefStreamBomb(int inflatedBytes) throws IOException {
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        java.util.function.Consumer<String> w = str -> pdf.writeBytes(str.getBytes(StandardCharsets.ISO_8859_1));
+        w.accept("%PDF-1.5\n");
+        int o1 = pdf.size();
+        w.accept("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        int o2 = pdf.size();
+        w.accept("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+        int o3 = pdf.size();
+
+        java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.DeflaterOutputStream z = new java.util.zip.DeflaterOutputStream(packed,
+                new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION))) {
+            java.nio.ByteBuffer entries = java.nio.ByteBuffer.allocate(24);
+            entries.put((byte) 0).putInt(0).put((byte) 0xFF);
+            entries.put((byte) 1).putInt(o1).put((byte) 0);
+            entries.put((byte) 1).putInt(o2).put((byte) 0);
+            entries.put((byte) 1).putInt(o3).put((byte) 0);
+            z.write(entries.array());
+            byte[] zeros = new byte[1 << 20];
+            for (int left = inflatedBytes - 24; left > 0; left -= zeros.length) {
+                z.write(zeros, 0, Math.min(zeros.length, left));
+            }
+        }
+        w.accept("3 0 obj\n<< /Type /XRef /Size 4 /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length "
+                + packed.size() + " >>\nstream\n");
+        pdf.writeBytes(packed.toByteArray());
+        w.accept("\nendstream\nendobj\nstartxref\n" + o3 + "\n%%EOF\n");
+        return pdf.toByteArray();
+    }
+
+    @Test
+    void rejects_xrefStreamBomb_withoutDecodingIt() throws Exception {
+        byte[] bomb = xrefStreamBomb(300 * 1024 * 1024);
+        assertThat(bomb.length).isLessThan(10 * 1024 * 1024);
+
+        com.sun.management.ThreadMXBean mx =
+                (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long tid = Thread.currentThread().getId();
+        long before = mx.getThreadAllocatedBytes(tid);
+
+        assertThatThrownBy(() -> extractor.extract(bomb, "a.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The file is too large once unpacked");
+
+        long allocatedMb = (mx.getThreadAllocatedBytes(tid) - before) / (1024 * 1024);
+        assertThat(allocatedMb).as("MB allocated while rejecting the bomb").isLessThan(100);
+    }
 }

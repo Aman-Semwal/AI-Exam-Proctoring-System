@@ -26,6 +26,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -115,6 +117,7 @@ public class DocumentTextExtractor {
     // ---------------------------------------------------------------- PDF
 
     private ExtractedDocument extractPdf(byte[] bytes) {
+        checkRawFlateSize(bytes);
         try (PDDocument doc = Loader.loadPDF(bytes)) {
             if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
                 throw new BadRequestException("The PDF has more than 300 pages");
@@ -125,6 +128,59 @@ public class DocumentTextExtractor {
         } catch (IOException ex) {
             throw new BadRequestException("Could not read this PDF file");
         }
+    }
+
+    private static final byte[] STREAM_KEYWORD = "stream".getBytes(StandardCharsets.US_ASCII);
+
+    /**
+     * PDFBox decodes cross-reference and object streams while loading, before
+     * {@link #checkPdfUnpackedSize} can run. So first walk the raw bytes: after every
+     * {@code stream} keyword, inflate whatever zlib data starts there, counting bytes and
+     * throwing them away. Data that isn't zlib fails at once and counts as nothing.
+     */
+    private static void checkRawFlateSize(byte[] bytes) {
+        long total = 0;
+        byte[] buffer = new byte[64 * 1024];
+        Inflater inflater = new Inflater();
+        try {
+            int i = 0;
+            while ((i = indexOf(bytes, STREAM_KEYWORD, i)) >= 0) {
+                boolean isEndstream = i >= 3 && bytes[i - 3] == 'e' && bytes[i - 2] == 'n' && bytes[i - 1] == 'd';
+                int start = i + STREAM_KEYWORD.length;
+                i = start;
+                if (isEndstream) continue;
+                if (start < bytes.length && bytes[start] == '\r') start++;
+                if (start < bytes.length && bytes[start] == '\n') start++;
+
+                inflater.reset();
+                inflater.setInput(bytes, start, bytes.length - start);
+                try {
+                    while (!inflater.finished()) {
+                        int n = inflater.inflate(buffer);
+                        if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break;
+                        total += n;
+                        if (total > MAX_UNPACKED_BYTES) {
+                            throw new BadRequestException("The file is too large once unpacked");
+                        }
+                    }
+                } catch (DataFormatException notZlib) {
+                    // not Flate data (or damaged): what was inflated so far is already counted
+                }
+            }
+        } finally {
+            inflater.end();
+        }
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle, int from) {
+        outer:
+        for (int i = Math.max(from, 0); i <= haystack.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
     }
 
     /**
