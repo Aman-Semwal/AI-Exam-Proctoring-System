@@ -256,6 +256,34 @@ class DocumentTextExtractorTest {
     }
 
     @Test
+    void rejects_imageFilterOnContentStream() throws IOException {
+        byte[] bytes = pdfWithRawContent(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9},
+                org.apache.pdfbox.cos.COSName.DCT_DECODE);
+        assertThatThrownBy(() -> extractor.extract(bytes, "fake-image.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("This PDF uses a format that can't be read. Save it again as PDF, or upload the .docx");
+    }
+
+    @Test
+    void accepts_scannedPageWithJpegImage() throws IOException {
+        byte[] bytes;
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(200, 100, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            var jpeg = org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(doc, img);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.drawImage(jpeg, 50, 500);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            bytes = out.toByteArray();
+        }
+        ExtractedDocument doc = extractor.extract(bytes, "scan.pdf");
+        assertThat(doc.hasTextLayer()).isFalse();
+    }
+
+    @Test
     void rejects_pdfBrokenFlateStream() throws IOException {
         byte[] bytes = pdfWithRawContent("definitely not zlib".getBytes(StandardCharsets.US_ASCII),
                 org.apache.pdfbox.cos.COSName.FLATE_DECODE);

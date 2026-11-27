@@ -153,8 +153,10 @@ public class DocumentTextExtractor {
                     // fail closed: a stream we can't measure is a stream we don't decode
                     throw new IOException("damaged Flate stream", e);
                 }
-            } else if (IMAGE_FILTERS.contains(filter)) {
-                // Images are never decoded by the text stripper; count them as stored.
+            } else if (IMAGE_FILTERS.contains(filter)
+                    && COSName.IMAGE.equals(stream.getCOSName(COSName.SUBTYPE))) {
+                // Image XObjects are never decoded by the text stripper; count them as stored.
+                // An image filter on anything else (a content stream, a form) falls through to reject.
                 total += stream.getLength();
             } else {
                 throw new BadRequestException(UNREADABLE_PDF);
