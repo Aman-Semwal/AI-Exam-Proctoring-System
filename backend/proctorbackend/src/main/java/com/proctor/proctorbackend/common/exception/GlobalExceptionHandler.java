@@ -2,6 +2,7 @@ package com.proctor.proctorbackend.common.exception;
 
 import com.proctor.proctorbackend.common.response.ApiResponse;
 import com.proctor.proctorbackend.proctoring.AiServiceUnavailableException;
+import com.proctor.proctorbackend.question.bulk.QuestionAiUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -71,6 +72,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleAiUnavailable(AiServiceUnavailableException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error("Proctoring service is temporarily unavailable. Please try again."));
+    }
+
+    @ExceptionHandler(QuestionAiUnavailableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleQuestionAiUnavailable(QuestionAiUnavailableException ex) {
+        log.warn("Question AI unavailable: {}", sanitize(ex.getMessage()));
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error("AI reading is unavailable right now. Try again, or use the template."));
     }
 
     /** Handles @Valid / @Validated bean validation failures — collects all field errors. */
