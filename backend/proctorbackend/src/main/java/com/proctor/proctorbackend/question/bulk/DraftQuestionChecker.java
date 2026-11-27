@@ -20,6 +20,7 @@ import java.util.Map;
 public class DraftQuestionChecker {
 
     static final int MAX_TEXT_LENGTH = 2000;
+    static final List<String> MCQ_KEYS = List.of("A", "B", "C", "D");
 
     public List<String> check(DraftQuestion d) {
         applyDefaults(d);
@@ -65,7 +66,12 @@ public class DraftQuestionChecker {
         }
         d.setOptions(options);
 
-        if (options.size() < 2) issues.add("MCQ needs at least 2 options");
+        // The rest of the app (single add/edit, exam screen) works with exactly options A-D.
+        if (options.keySet().stream().anyMatch(k -> !MCQ_KEYS.contains(k))) {
+            issues.add("MCQ supports options A to D only");
+        } else if (MCQ_KEYS.stream().anyMatch(k -> isBlank(options.get(k)))) {
+            issues.add("MCQ needs options A, B, C and D");
+        }
 
         String answer = d.getCorrectOption();
         if (isBlank(answer)) {

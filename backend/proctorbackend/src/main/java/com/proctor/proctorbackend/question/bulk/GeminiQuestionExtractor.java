@@ -42,11 +42,11 @@ public class GeminiQuestionExtractor implements QuestionExtractor {
             Rules:
             - Copy question text and option text exactly as written. Do not fix, translate or reword.
             - questionType is one of MCQ, TRUE_FALSE, FILL_BLANK, DESCRIPTIVE, CODING.
-            - MCQ options go in "options" under keys A, B, C ... in the order they appear.
+            - MCQ options go in "options" under keys A, B, C, D in the order they appear.
             - correctOption: for MCQ the option key; for TRUE_FALSE "True" or "False"; for FILL_BLANK the answer text.
               Only fill it when the document states the answer. Never guess an answer; leave it null instead.
             - marks only when the document states them.
-            - For CODING, set language and testCases (input/output) only if the document gives them.
+            - For CODING, set language and testCases (input/expectedOutput) only if the document gives them.
             - For DESCRIPTIVE, set maxWords only if the document gives a word limit.
             - Ignore titles, instructions to students, headers, footers and page numbers.
             - Return an empty array if the document contains no questions.
@@ -139,8 +139,8 @@ public class GeminiQuestionExtractor implements QuestionExtractor {
         props.put("maxWords", Map.of("type", "INTEGER", "nullable", true));
         props.put("testCases", Map.of("type", "ARRAY", "nullable", true, "items", Map.of(
                 "type", "OBJECT",
-                "properties", Map.of("input", Map.of("type", "STRING"), "output", Map.of("type", "STRING")),
-                "required", List.of("input", "output"))));
+                "properties", Map.of("input", Map.of("type", "STRING"), "expectedOutput", Map.of("type", "STRING")),
+                "required", List.of("input", "expectedOutput"))));
 
         return Map.of("type", "ARRAY", "items", Map.of(
                 "type", "OBJECT",
@@ -205,7 +205,8 @@ public class GeminiQuestionExtractor implements QuestionExtractor {
         if (n.path("testCases").isArray()) {
             List<Map<String, String>> tcs = new ArrayList<>();
             for (JsonNode tc : n.get("testCases")) {
-                tcs.add(Map.of("input", tc.path("input").asText(""), "output", tc.path("output").asText("")));
+                tcs.add(Map.of("input", tc.path("input").asText(""),
+                        "expectedOutput", tc.path("expectedOutput").asText("")));
             }
             if (!tcs.isEmpty()) metadata.put("testCases", tcs);
         }

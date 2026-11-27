@@ -88,9 +88,9 @@ class GeminiQuestionExtractorTest {
     @Test
     void mapsAndChecks() throws Exception {
         String items = """
-                [{"questionType":"MCQ","questionText":"Q","options":{"A":"x","B":"y"},"correctOption":null,"marks":2},
+                [{"questionType":"MCQ","questionText":"Q","options":{"A":"w","B":"x","C":"y","D":"z"},"correctOption":null,"marks":2},
                  {"questionType":"CODING","questionText":"Sum","marks":5,"language":"java",
-                  "testCases":[{"input":"1 2","output":"3"}]},
+                  "testCases":[{"input":"1 2","expectedOutput":"3"}]},
                  {"questionType":"DESCRIPTIVE","questionText":"Explain","maxWords":150}]
                 """;
         server.expect(requestTo(URL)).andRespond(withSuccess(geminiReply(items), MediaType.APPLICATION_JSON));
@@ -99,11 +99,11 @@ class GeminiQuestionExtractorTest {
 
         assertThat(qs).hasSize(3);
         assertThat(qs.get(0).getQuestionType()).isEqualTo(QuestionType.MCQ);
-        assertThat(qs.get(0).getOptions()).containsEntry("A", "x").containsEntry("B", "y").hasSize(2);
+        assertThat(qs.get(0).getOptions()).containsEntry("A", "w").containsEntry("D", "z").hasSize(4);
         assertThat(qs.get(0).getIssues()).containsExactly("Answer missing");
         assertThat(qs.get(0).getMarks()).isEqualTo(2);
         assertThat(qs.get(1).getMetadata()).containsEntry("language", "java");
-        assertThat(qs.get(1).getMetadata().get("testCases")).isEqualTo(List.of(Map.of("input", "1 2", "output", "3")));
+        assertThat(qs.get(1).getMetadata().get("testCases")).isEqualTo(List.of(Map.of("input", "1 2", "expectedOutput", "3")));
         assertThat(qs.get(1).getIssues()).isEmpty();
         assertThat(qs.get(2).getMetadata()).containsEntry("maxWords", 150);
     }

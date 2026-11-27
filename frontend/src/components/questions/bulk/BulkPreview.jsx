@@ -4,6 +4,8 @@ import api from "../../../services/api";
 import DraftEditor from "./DraftEditor";
 import { draftIssues, toQuestionRequest } from "./draftIssues";
 
+const MAYBE_NOT_A_QUESTION = "Check: is this a question?";
+
 const TYPE_SHORT = { MCQ: "MCQ", TRUE_FALSE: "T/F", FILL_BLANK: "Fill", DESCRIPTIVE: "Descr.", CODING: "Coding" };
 
 function answerLabel(d) {
@@ -13,8 +15,19 @@ function answerLabel(d) {
 
 /** Review screen for drafts read from an uploaded file. Nothing is saved until "Save". */
 export default function BulkPreview({ result, examId, onBack, onSaved }) {
+  // Rows the reader doubts (notes) block saving until the examiner opens them and clicks Done.
+  // A row that may not be a question at all (numbered instructions) starts unticked.
   const [rows, setRows] = useState(() =>
-    result.questions.map((q, i) => ({ id: i, selected: true, draft: q }))
+    result.questions.map((q, i) => {
+      const notes = q.notes || [];
+      return {
+        id: i,
+        selected: !notes.includes(MAYBE_NOT_A_QUESTION),
+        notes,
+        reviewed: notes.length === 0,
+        draft: q,
+      };
+    })
   );
   const [editingId, setEditingId] = useState(null);
   const [serverErrors, setServerErrors] = useState({});
@@ -22,7 +35,7 @@ export default function BulkPreview({ result, examId, onBack, onSaved }) {
   const [error, setError] = useState("");
 
   const withIssues = useMemo(
-    () => rows.map((r) => ({ ...r, issues: draftIssues(r.draft) })),
+    () => rows.map((r) => ({ ...r, issues: [...draftIssues(r.draft), ...(r.reviewed ? [] : r.notes)] })),
     [rows]
   );
   const selected = withIssues.filter((r) => r.selected);
@@ -148,7 +161,10 @@ export default function BulkPreview({ result, examId, onBack, onSaved }) {
                           <DraftEditor
                             draft={r.draft}
                             onChange={(draft) => updateRow(r.id, { draft })}
-                            onDone={() => setEditingId(null)}
+                            onDone={() => {
+                              updateRow(r.id, { reviewed: true });
+                              setEditingId(null);
+                            }}
                           />
                         </td>
                       </tr>

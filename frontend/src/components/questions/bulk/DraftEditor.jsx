@@ -21,16 +21,13 @@ export default function DraftEditor({ draft, onChange, onDone }) {
   const testCases = draft.metadata?.testCases || [];
   const issues = draftIssues(draft);
 
-  // Show at least A-D, plus any further keys already filled.
-  const lastFilled = OPTION_KEYS.reduce((acc, k, i) => (options[k] ? i : acc), -1);
-  const visibleKeys = OPTION_KEYS.slice(0, Math.max(4, lastFilled + 1));
+  // Options the reader found beyond D can't be saved; show them so the examiner can move or drop them.
+  const extraKeys = Object.keys(options).filter((k) => !OPTION_KEYS.includes(k));
 
+  // A new type never inherits the old answer: an MCQ "A" is not a fill-in answer.
   const changeType = (questionType) => {
-    const patch = { questionType };
-    if (questionType === "TRUE_FALSE" && draft.correctOption !== "True" && draft.correctOption !== "False") {
-      patch.correctOption = "True";
-    }
-    set(patch);
+    if (questionType === draft.questionType) return;
+    set({ questionType, correctOption: "" });
   };
 
   return (
@@ -63,7 +60,7 @@ export default function DraftEditor({ draft, onChange, onDone }) {
       {draft.questionType === "MCQ" && (
         <div className="space-y-2">
           <label className={label}>Options (pick the correct one)</label>
-          {visibleKeys.map((k) => (
+          {OPTION_KEYS.map((k) => (
             <div key={k} className="flex items-center gap-2">
               <input
                 type="radio"
@@ -82,15 +79,24 @@ export default function DraftEditor({ draft, onChange, onDone }) {
               />
             </div>
           ))}
-          {visibleKeys.length < OPTION_KEYS.length && (
-            <button
-              type="button"
-              onClick={() => set({ options: { ...options, [OPTION_KEYS[visibleKeys.length]]: " " } })}
-              className="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1"
-            >
-              <FaPlus size={9} /> Add option
-            </button>
-          )}
+          {extraKeys.map((k) => (
+            <div key={k} className="flex items-center gap-2 text-[11px] text-amber-300">
+              <span className="w-4">{k}</span>
+              <span className="flex-1 truncate">{options[k]}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const rest = { ...options };
+                  delete rest[k];
+                  set({ options: rest, correctOption: draft.correctOption === k ? "" : draft.correctOption });
+                }}
+                className="text-red-400 hover:text-red-300 p-1"
+                title="Remove this option"
+              >
+                <FaTrash size={11} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -98,6 +104,7 @@ export default function DraftEditor({ draft, onChange, onDone }) {
         <div>
           <label className={label}>Answer</label>
           <select value={draft.correctOption ?? ""} onChange={(e) => set({ correctOption: e.target.value })} className={input}>
+            <option value="">Choose…</option>
             <option value="True">True</option>
             <option value="False">False</option>
           </select>
@@ -141,16 +148,16 @@ export default function DraftEditor({ draft, onChange, onDone }) {
               <input
                 type="text"
                 placeholder="input"
-                value={tc.input}
+                value={tc.input ?? ""}
                 onChange={(e) => setMeta({ testCases: testCases.map((t, j) => (j === i ? { ...t, input: e.target.value } : t)) })}
                 className={input}
               />
               <span className="text-slate-500">→</span>
               <input
                 type="text"
-                placeholder="output"
-                value={tc.output}
-                onChange={(e) => setMeta({ testCases: testCases.map((t, j) => (j === i ? { ...t, output: e.target.value } : t)) })}
+                placeholder="expected output"
+                value={tc.expectedOutput ?? ""}
+                onChange={(e) => setMeta({ testCases: testCases.map((t, j) => (j === i ? { ...t, expectedOutput: e.target.value } : t)) })}
                 className={input}
               />
               <button
@@ -165,7 +172,7 @@ export default function DraftEditor({ draft, onChange, onDone }) {
           ))}
           <button
             type="button"
-            onClick={() => setMeta({ testCases: [...testCases, { input: "", output: "" }] })}
+            onClick={() => setMeta({ testCases: [...testCases, { input: "", expectedOutput: "" }] })}
             className="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1"
           >
             <FaPlus size={9} /> Add test case

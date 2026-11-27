@@ -32,7 +32,6 @@ public class TemplateQuestionParser {
     private static final Pattern TRACK_TAG = Pattern.compile("^track\\s*:\\s*(.+)$", CI);
     private static final Pattern LANGUAGE_TAG = Pattern.compile("^language\\s*:\\s*(.+)$", CI);
     private static final Pattern OPTION = Pattern.compile("^\\s*\\(?([A-Ha-h])[).]\\s+(.+)$");
-    private static final Pattern OPTION_SPLIT = Pattern.compile("\\s+(?=\\(?[A-Ha-h][).]\\s)");
     private static final Pattern ANSWER = Pattern.compile("^\\s*(?:answer|ans|correct)\\s*[:\\-]\\s*(.+)$", CI);
     private static final Pattern MAX_WORDS = Pattern.compile("^\\s*max\\s*words\\s*:\\s*(\\d+)\\s*$", CI);
     private static final Pattern TEST_CASE = Pattern.compile("^\\s*test\\s*case\\s*:\\s*(.*?)\\s*=>\\s*(.*?)\\s*$", CI);
@@ -91,6 +90,7 @@ public class TemplateQuestionParser {
         Map<String, String> options = new LinkedHashMap<>();
         List<Map<String, String>> testCases = new ArrayList<>();
         String answer = null;
+        List<String> notes = new ArrayList<>();
 
         // ---- tags on the first line
         StringBuilder firstLine = new StringBuilder();
@@ -134,15 +134,18 @@ public class TemplateQuestionParser {
                 metadata.put("maxWords", Integer.parseInt(m.group(1)));
                 pastText = true;
             } else if ((m = TEST_CASE.matcher(line)).matches()) {
-                testCases.add(Map.of("input", m.group(1), "output", m.group(2)));
+                testCases.add(Map.of("input", m.group(1), "expectedOutput", m.group(2)));
                 pastText = true;
             } else if ((m = LANGUAGE_LINE.matcher(line)).matches()) {
                 metadata.put("language", m.group(1));
                 pastText = true;
             } else if (OPTION.matcher(line).matches()) {
-                for (String part : OPTION_SPLIT.split(line.trim())) {
-                    Matcher o = OPTION.matcher(part);
-                    if (o.matches()) options.put(o.group(1).toUpperCase(Locale.ROOT), o.group(2).trim());
+                for (String[] option : splitOptions(line.trim())) {
+                    if (options.containsKey(option[0])) {
+                        notes.add("Option '" + option[0] + "' appears twice: check the options");
+                    } else {
+                        options.put(option[0], option[1]);
+                    }
                 }
                 pastText = true;
             } else if (!pastText) {
@@ -163,8 +166,38 @@ public class TemplateQuestionParser {
                 .track(track)
                 .build();
         List<String> issues = checker.check(draft);
-        boolean clean = (typeTagged || !options.isEmpty()) && issues.isEmpty();
+        if (!typeTagged && options.isEmpty() && answer == null && metadata.isEmpty()) {
+            // e.g. "1. All questions are compulsory." in the paper's instructions
+            notes.add("Check: is this a question?");
+        }
+        draft.setNotes(notes);
+        boolean clean = (typeTagged || !options.isEmpty()) && issues.isEmpty() && notes.isEmpty();
         return new Parsed(draft, clean);
+    }
+
+    /**
+     * Splits an option line into {key, text} pairs. A line holds several options only when
+     * the labels run in order from the first one ("A) x B) y C) z"), so text such as
+     * "D) Both (a) and (b)" stays one option.
+     */
+    private static List<String[]> splitOptions(String line) {
+        Matcher first = OPTION.matcher(line);
+        if (!first.matches()) return List.of();
+        char key = Character.toUpperCase(first.group(1).charAt(0));
+        String rest = first.group(2);
+        List<String[]> out = new ArrayList<>();
+        while (true) {
+            char next = (char) (key + 1);
+            Pattern nextLabel = Pattern.compile("\\s\\(?[" + next + Character.toLowerCase(next) + "][).]\\s+");
+            Matcher m = next <= 'H' ? nextLabel.matcher(rest) : null;
+            if (m == null || !m.find()) {
+                out.add(new String[]{String.valueOf(key), rest.trim()});
+                return out;
+            }
+            out.add(new String[]{String.valueOf(key), rest.substring(0, m.start()).trim()});
+            rest = rest.substring(m.end());
+            key = next;
+        }
     }
 
     private static QuestionType inferType(Map<String, String> options, String answer) {

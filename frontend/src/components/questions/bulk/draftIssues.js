@@ -2,7 +2,8 @@
 // update live while the examiner edits a draft in the bulk-upload preview.
 
 export const QUESTION_TYPES = ["MCQ", "TRUE_FALSE", "FILL_BLANK", "DESCRIPTIVE", "CODING"];
-export const OPTION_KEYS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+// The rest of the app (single add/edit, exam screen) works with exactly options A-D.
+export const OPTION_KEYS = ["A", "B", "C", "D"];
 const MAX_TEXT_LENGTH = 2000;
 
 const isBlank = (s) => s == null || String(s).trim() === "";
@@ -28,7 +29,8 @@ export function draftIssues(d) {
   switch (d.questionType) {
     case "MCQ": {
       const options = filledOptions(d.options);
-      if (Object.keys(options).length < 2) issues.push("MCQ needs at least 2 options");
+      if (Object.keys(options).some((k) => !OPTION_KEYS.includes(k))) issues.push("MCQ supports options A to D only");
+      else if (OPTION_KEYS.some((k) => !(k in options))) issues.push("MCQ needs options A, B, C and D");
       if (isBlank(d.correctOption)) issues.push("Answer missing");
       else if (!(d.correctOption in options)) issues.push(`Answer '${d.correctOption}' is not one of the options`);
       break;

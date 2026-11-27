@@ -51,7 +51,7 @@ class TemplateQuestionParserTest {
         @SuppressWarnings("unchecked")
         List<Map<String, String>> tcs = (List<Map<String, String>>) coding.getMetadata().get("testCases");
         assertThat(tcs).hasSize(2);
-        assertThat(tcs.get(0)).isEqualTo(Map.of("input", "2 3", "output", "5"));
+        assertThat(tcs.get(0)).isEqualTo(Map.of("input", "2 3", "expectedOutput", "5"));
         assertThat(coding.getMarks()).isEqualTo(10);
     }
 
@@ -82,7 +82,7 @@ class TemplateQuestionParserTest {
 
     @Test
     void answerAsText() {
-        DraftQuestion q = only("Q1. Capital?\nA) Paris\nB) London\nAnswer: Paris");
+        DraftQuestion q = only("Q1. Capital?\nA) Paris\nB) London\nC) Berlin\nD) Rome\nAnswer: Paris");
         assertThat(q.getCorrectOption()).isEqualTo("A");
         assertThat(q.getIssues()).isEmpty();
     }
@@ -96,7 +96,7 @@ class TemplateQuestionParserTest {
 
     @Test
     void missingAnswerFlagged() {
-        TemplateParseResult r = parser.parse("Q1. [MCQ] Capital?\nA) Paris\nB) London");
+        TemplateParseResult r = parser.parse("Q1. [MCQ] Capital?\nA) Paris\nB) London\nC) Berlin\nD) Rome");
         assertThat(r.questions().get(0).getIssues()).containsExactly("Answer missing");
         assertThat(r.cleanBlocks()).isZero();
     }
@@ -163,6 +163,44 @@ class TemplateQuestionParserTest {
         assertThat(r.blocksFound()).isEqualTo(2);
         assertThat(r.cleanBlocks()).isZero();
         assertThat(r.accepted()).isFalse();
+    }
+
+    @Test
+    void optionMentioningOtherLabelsIsNotSplit() {
+        DraftQuestion q = only("Q1. [MCQ] Which are capitals?\nA) Paris\nB) Rome\nC) Neither\nD) Both (a) and (b)\nAnswer: D");
+        assertThat(q.getOptions()).containsExactly(
+                Map.entry("A", "Paris"), Map.entry("B", "Rome"), Map.entry("C", "Neither"), Map.entry("D", "Both (a) and (b)"));
+        assertThat(q.getCorrectOption()).isEqualTo("D");
+        assertThat(q.getIssues()).isEmpty();
+        assertThat(q.getNotes()).isEmpty();
+    }
+
+    @Test
+    void inlineOptionsMentioningLabels() {
+        DraftQuestion q = only("Q1. [MCQ] Pick\nA) x B) y C) z D) Both (a) and (b)\nAnswer: A");
+        assertThat(q.getOptions()).containsExactly(
+                Map.entry("A", "x"), Map.entry("B", "y"), Map.entry("C", "z"), Map.entry("D", "Both (a) and (b)"));
+    }
+
+    @Test
+    void duplicateOptionIsKeptAndNoted() {
+        DraftQuestion q = only("Q1. [MCQ] Pick\nA) w\nB) x\nC) y\nD) z\nA) again\nAnswer: A");
+        assertThat(q.getOptions()).containsEntry("A", "w");
+        assertThat(q.getNotes()).containsExactly("Option 'A' appears twice: check the options");
+        TemplateParseResult r = parser.parse("Q1. [MCQ] Pick\nA) w\nB) x\nC) y\nD) z\nA) again\nAnswer: A");
+        assertThat(r.cleanBlocks()).isZero();
+    }
+
+    @Test
+    void numberedInstructionIsNotedAsMaybeNotAQuestion() {
+        TemplateParseResult r = parser.parse("1. All questions are compulsory.\n2. [TF] Sky is blue\nAnswer: True");
+        assertThat(r.questions().get(0).getNotes()).containsExactly("Check: is this a question?");
+        assertThat(r.questions().get(1).getNotes()).isEmpty();
+    }
+
+    @Test
+    void taggedDescriptiveHasNoNote() {
+        assertThat(only("Q1. [DESC] Explain").getNotes()).isEmpty();
     }
 
     @Test

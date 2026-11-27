@@ -26,4 +26,10 @@ public class DraftQuestion {
     private Integer marks;
     private String track;
     private List<String> issues;
+    /**
+     * Doubts the reader has about this draft ("is this a question?"). Unlike {@link #issues},
+     * the examiner clears them by reviewing the row, not by changing a field.
+     */
+    @Builder.Default
+    private List<String> notes = new java.util.ArrayList<>();
 }

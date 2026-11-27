@@ -195,6 +195,30 @@ class DocumentTextExtractorTest {
     }
 
     @Test
+    void rejects_pdfFlateBomb() throws IOException {
+        byte[] bytes;
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            // One content stream that inflates to 200 MB: a few hundred KB on disk.
+            org.apache.pdfbox.pdmodel.common.PDStream stream = new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+            try (java.io.OutputStream os = stream.createOutputStream(org.apache.pdfbox.cos.COSName.FLATE_DECODE)) {
+                byte[] spaces = new byte[1024 * 1024];
+                java.util.Arrays.fill(spaces, (byte) ' ');
+                for (int i = 0; i < 200; i++) os.write(spaces);
+            }
+            page.setContents(stream);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            bytes = out.toByteArray();
+        }
+        assertThat(bytes.length).isLessThan(10 * 1024 * 1024);
+        assertThatThrownBy(() -> extractor.extract(bytes, "bomb.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The file is too large once unpacked");
+    }
+
+    @Test
     void rejects_tooManyPdfPages() throws IOException {
         byte[] bytes;
         try (PDDocument doc = new PDDocument()) {

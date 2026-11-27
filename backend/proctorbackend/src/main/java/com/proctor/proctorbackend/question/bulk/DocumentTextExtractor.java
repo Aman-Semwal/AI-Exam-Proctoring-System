@@ -4,6 +4,13 @@ import com.proctor.proctorbackend.common.exception.BadRequestException;
 import com.proctor.proctorbackend.question.bulk.dto.ExtractedDocument;
 import com.proctor.proctorbackend.question.bulk.dto.ExtractedDocument.DocKind;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDocument;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSObjectKey;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
@@ -16,7 +23,10 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.zip.InflaterInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -102,10 +112,43 @@ public class DocumentTextExtractor {
             if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
                 throw new BadRequestException("The PDF has more than 300 pages");
             }
+            checkPdfUnpackedSize(doc);
             String text = capText(new PDFTextStripper().getText(doc));
             return new ExtractedDocument(DocKind.PDF, text, visibleChars(text) >= MIN_PDF_TEXT_CHARS, bytes);
         } catch (IOException ex) {
             throw new BadRequestException("Could not read this PDF file");
+        }
+    }
+
+    /**
+     * A small PDF can hold streams that inflate to gigabytes. Inflate every Flate stream
+     * ourselves, counting bytes and throwing them away, before PDFBox decodes anything.
+     */
+    private static void checkPdfUnpackedSize(PDDocument doc) throws IOException {
+        COSDocument cos = doc.getDocument();
+        long total = 0;
+        byte[] buffer = new byte[64 * 1024];
+        for (COSObjectKey key : new ArrayList<>(cos.getXrefTable().keySet())) {
+            COSObject obj = cos.getObjectFromPool(key);
+            if (obj == null || !(obj.getObject() instanceof COSStream stream)) continue;
+            COSBase filter = stream.getFilters();
+            boolean flate = COSName.FLATE_DECODE.equals(filter)
+                    || (filter instanceof COSArray arr && arr.size() > 0 && COSName.FLATE_DECODE.equals(arr.getObject(0)));
+            if (!flate) {
+                total += stream.getLength();
+            } else {
+                try (InputStream raw = stream.createRawInputStream();
+                     InflaterInputStream in = new InflaterInputStream(raw)) {
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        total += n;
+                        if (total > MAX_UNPACKED_BYTES) break;
+                    }
+                } catch (java.util.zip.ZipException ignored) {
+                    // damaged stream: PDFBox will skip or reject it while extracting text
+                }
+            }
+            if (total > MAX_UNPACKED_BYTES) throw new BadRequestException("The file is too large once unpacked");
         }
     }
 
