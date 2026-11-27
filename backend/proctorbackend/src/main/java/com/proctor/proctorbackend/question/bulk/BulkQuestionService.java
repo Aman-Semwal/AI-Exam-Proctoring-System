@@ -1,6 +1,7 @@
 package com.proctor.proctorbackend.question.bulk;
 
 import com.proctor.proctorbackend.common.exception.BadRequestException;
+import com.proctor.proctorbackend.common.scan.ClamAvScanner;
 import com.proctor.proctorbackend.common.exception.RateLimitExceededException;
 import com.proctor.proctorbackend.question.QuestionService;
 import com.proctor.proctorbackend.question.bulk.dto.DraftQuestion;
@@ -37,12 +38,15 @@ public class BulkQuestionService {
     private final TemplateQuestionParser templateParser;
     private final QuestionExtractor aiExtractor;
     private final QuestionService questionService;
+    private final ClamAvScanner scanner;
     private final Map<String, Bucket> aiBuckets = new ConcurrentHashMap<>();
 
     public BulkQuestionService(DocumentTextExtractor textExtractor,
                                TemplateQuestionParser templateParser,
                                QuestionExtractor aiExtractor,
-                               QuestionService questionService) {
+                               QuestionService questionService,
+                               ClamAvScanner scanner) {
+        this.scanner = scanner;
         this.textExtractor = textExtractor;
         this.templateParser = templateParser;
         this.aiExtractor = aiExtractor;
@@ -65,6 +69,7 @@ public class BulkQuestionService {
         } catch (IOException e) {
             throw new BadRequestException("Could not read the uploaded file");
         }
+        scanner.scan(bytes);
         ExtractedDocument doc = textExtractor.extract(bytes, file.getOriginalFilename());
 
         if (doc.hasTextLayer()) {

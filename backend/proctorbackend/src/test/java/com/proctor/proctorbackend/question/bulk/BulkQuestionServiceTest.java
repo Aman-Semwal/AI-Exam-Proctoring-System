@@ -43,6 +43,7 @@ class BulkQuestionServiceTest {
     @Mock TemplateQuestionParser templateParser;
     @Mock QuestionExtractor aiExtractor;
     @Mock QuestionService questionService;
+    @Mock com.proctor.proctorbackend.common.scan.ClamAvScanner scanner;
 
     BulkQuestionService service;
     MockMultipartFile file = new MockMultipartFile("file", "paper.docx", "application/octet-stream", new byte[]{1, 2});
@@ -51,7 +52,7 @@ class BulkQuestionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BulkQuestionService(textExtractor, templateParser, aiExtractor, questionService);
+        service = new BulkQuestionService(textExtractor, templateParser, aiExtractor, questionService, scanner);
     }
 
     private static DraftQuestion draft() {
@@ -197,5 +198,38 @@ class BulkQuestionServiceTest {
 
         assertThatThrownBy(() -> service.parse(10L, file, EMAIL)).isInstanceOf(UnauthorizedException.class);
         verify(textExtractor, never()).extract(any(), any());
+    }
+
+    @Test
+    void infectedFile_isBlocked_beforeReading() {
+        org.mockito.Mockito.doThrow(new BadRequestException("This file looks unsafe and was blocked."))
+                .when(scanner).scan(new byte[]{1, 2});
+
+        assertThatThrownBy(() -> service.parse(10L, file, EMAIL))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("This file looks unsafe and was blocked.");
+        verify(textExtractor, never()).extract(any(), anyString());
+    }
+
+    @Test
+    void scannerDown_isBlocked_beforeReading() {
+        org.mockito.Mockito.doThrow(new com.proctor.proctorbackend.common.scan.FileScanUnavailableException("down", null))
+                .when(scanner).scan(any());
+
+        assertThatThrownBy(() -> service.parse(10L, file, EMAIL))
+                .isInstanceOf(com.proctor.proctorbackend.common.scan.FileScanUnavailableException.class);
+        verify(textExtractor, never()).extract(any(), anyString());
+    }
+
+    @Test
+    void cleanFile_isScanned_thenRead() {
+        when(textExtractor.extract(any(), anyString())).thenReturn(textDoc);
+        when(templateParser.parse("text")).thenReturn(accepted(1));
+
+        service.parse(10L, file, EMAIL);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(scanner, textExtractor);
+        order.verify(scanner).scan(new byte[]{1, 2});
+        order.verify(textExtractor).extract(any(), anyString());
     }
 }

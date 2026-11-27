@@ -68,6 +68,10 @@ AI_SERVICE_URL=http://ai-service:8000
 GEMINI_API_KEY=
 ```
 
+Uploaded documents (bulk question upload and user bulk import) are virus-scanned by ClamAV.
+`docker-compose` runs the `clamav` service and turns scanning on; for a plain local run it is off
+unless you set `CLAMAV_ENABLED=true` and point `CLAMAV_HOST` at a running ClamAV daemon.
+
 ## Running with Docker
 
 ```bash

@@ -2,6 +2,7 @@ package com.proctor.proctorbackend.common.exception;
 
 import com.proctor.proctorbackend.common.response.ApiResponse;
 import com.proctor.proctorbackend.proctoring.AiServiceUnavailableException;
+import com.proctor.proctorbackend.common.scan.FileScanUnavailableException;
 import com.proctor.proctorbackend.question.bulk.QuestionAiUnavailableException;
 import com.proctor.proctorbackend.question.bulk.dto.BulkSaveItemError;
 import lombok.extern.slf4j.Slf4j;
@@ -103,6 +104,13 @@ public class GlobalExceptionHandler {
         log.warn("Question AI unavailable: {}", sanitize(ex.getMessage()));
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error("AI reading is unavailable right now. Try again, or use the template."));
+    }
+
+    @ExceptionHandler(FileScanUnavailableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleFileScanUnavailable(FileScanUnavailableException ex) {
+        log.warn("Virus scan unavailable: {}", sanitize(ex.getMessage()));
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error("Files can't be checked for viruses right now. Please try again in a few minutes."));
     }
 
     /** Handles @Valid / @Validated bean validation failures — collects all field errors. */

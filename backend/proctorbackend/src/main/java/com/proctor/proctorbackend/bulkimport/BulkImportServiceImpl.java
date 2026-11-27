@@ -2,7 +2,9 @@ package com.proctor.proctorbackend.bulkimport;
 
 import com.proctor.proctorbackend.bulkimport.dto.BulkImportJobStatusResponse;
 import com.proctor.proctorbackend.common.enums.Role;
+import com.proctor.proctorbackend.common.exception.BadRequestException;
 import com.proctor.proctorbackend.common.exception.ResourceNotFoundException;
+import com.proctor.proctorbackend.common.scan.ClamAvScanner;
 import com.proctor.proctorbackend.common.exception.UnauthorizedException;
 import com.proctor.proctorbackend.organization.Organization;
 import com.proctor.proctorbackend.organization.OrganizationRepository;
@@ -26,6 +28,7 @@ public class BulkImportServiceImpl implements BulkImportService {
     private final OrganizationRepository organizationRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ClamAvScanner scanner;
 
     @Override
     @Transactional
@@ -35,6 +38,15 @@ public class BulkImportServiceImpl implements BulkImportService {
         User uploader = userRepository.findByEmail(uploaderEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         validateAdminAccess(uploader, orgId);
+
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (java.io.IOException e) {
+            throw new BadRequestException("Could not read the uploaded file");
+        }
+        // Scan before anything is queued: a flagged or unscanned file never reaches the parser.
+        scanner.scan(bytes);
 
         BulkImportJob job = BulkImportJob.builder()
                 .organization(org)
@@ -46,7 +58,6 @@ public class BulkImportServiceImpl implements BulkImportService {
         BulkImportJob saved = jobRepository.save(job);
 
         try {
-            byte[] bytes = file.getBytes();
             String filename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
             eventPublisher.publishEvent(new BulkImportJobSubmittedEvent(saved.getId(), bytes, filename, org.getId()));
         } catch (Exception e) {
