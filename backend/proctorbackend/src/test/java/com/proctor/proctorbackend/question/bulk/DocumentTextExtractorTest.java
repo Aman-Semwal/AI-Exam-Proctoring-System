@@ -177,6 +177,54 @@ class DocumentTextExtractorTest {
     }
 
     @Test
+    void rejects_zipBomb() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("word/document.xml"));
+            zip.write("<w:document/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("word/media/big.bin"));
+            byte[] zeros = new byte[1024 * 1024];
+            for (int i = 0; i < 60; i++) zip.write(zeros); // 60 MB unpacked, a few KB packed
+            zip.closeEntry();
+        }
+        assertThat(out.size()).isLessThan(1024 * 1024);
+        assertThatThrownBy(() -> extractor.extract(out.toByteArray(), "a.docx"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The file is too large once unpacked");
+    }
+
+    @Test
+    void rejects_tooManyPdfPages() throws IOException {
+        byte[] bytes;
+        try (PDDocument doc = new PDDocument()) {
+            for (int i = 0; i < 301; i++) doc.addPage(new PDPage());
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            bytes = out.toByteArray();
+        }
+        assertThatThrownBy(() -> extractor.extract(bytes, "a.pdf"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The PDF has more than 300 pages");
+    }
+
+    @Test
+    void rejects_tooMuchText() throws IOException {
+        XWPFDocument doc = new XWPFDocument();
+        // Random letters: repetitive text compresses so well that POI's own zip-bomb check fires first.
+        java.util.Random random = new java.util.Random(42);
+        for (int i = 0; i < 101; i++) { // just over 1,000,000 chars
+            StringBuilder line = new StringBuilder(10_000);
+            for (int j = 0; j < 10_000; j++) line.append((char) ('a' + random.nextInt(26)));
+            para(doc, line.toString());
+        }
+        byte[] bytes = toBytes(doc);
+        assertThatThrownBy(() -> extractor.extract(bytes, "a.docx"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("The file has too much text");
+    }
+
+    @Test
     void rejects_empty() {
         assertThatThrownBy(() -> extractor.extract(new byte[0], "a.pdf"))
                 .isInstanceOf(BadRequestException.class)

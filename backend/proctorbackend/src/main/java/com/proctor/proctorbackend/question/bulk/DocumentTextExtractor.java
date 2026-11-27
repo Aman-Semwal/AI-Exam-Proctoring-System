@@ -34,6 +34,10 @@ public class DocumentTextExtractor {
 
     static final String UNSUPPORTED = "Only .docx and .pdf files are supported";
     private static final int MIN_PDF_TEXT_CHARS = 20;
+    /** Caps that keep a small upload from unpacking into a memory-sized one. */
+    static final long MAX_UNPACKED_BYTES = 50L * 1024 * 1024;
+    static final int MAX_PDF_PAGES = 300;
+    static final int MAX_TEXT_CHARS = 1_000_000;
 
     public ExtractedDocument extract(byte[] bytes, String filename) {
         if (bytes == null || bytes.length == 0) {
@@ -66,6 +70,8 @@ public class DocumentTextExtractor {
 
     private static void checkDocxEntries(byte[] bytes) {
         boolean hasDocument = false;
+        long unpacked = 0;
+        byte[] buffer = new byte[64 * 1024];
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry e;
             while ((e = zip.getNextEntry()) != null) {
@@ -74,6 +80,14 @@ public class DocumentTextExtractor {
                     throw new BadRequestException("Files with macros are not supported");
                 }
                 if (entry.equals("word/document.xml")) hasDocument = true;
+                // Count what each entry really inflates to; the sizes in the zip header can lie.
+                int n;
+                while ((n = zip.read(buffer)) > 0) {
+                    unpacked += n;
+                    if (unpacked > MAX_UNPACKED_BYTES) {
+                        throw new BadRequestException("The file is too large once unpacked");
+                    }
+                }
             }
         } catch (IOException ex) {
             throw new BadRequestException(UNSUPPORTED);
@@ -85,7 +99,10 @@ public class DocumentTextExtractor {
 
     private ExtractedDocument extractPdf(byte[] bytes) {
         try (PDDocument doc = Loader.loadPDF(bytes)) {
-            String text = new PDFTextStripper().getText(doc);
+            if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
+                throw new BadRequestException("The PDF has more than 300 pages");
+            }
+            String text = capText(new PDFTextStripper().getText(doc));
             return new ExtractedDocument(DocKind.PDF, text, visibleChars(text) >= MIN_PDF_TEXT_CHARS, bytes);
         } catch (IOException ex) {
             throw new BadRequestException("Could not read this PDF file");
@@ -109,11 +126,18 @@ public class DocumentTextExtractor {
                     }
                 }
             }
-            String text = out.toString();
+            String text = capText(out.toString());
             return new ExtractedDocument(DocKind.DOCX, text, visibleChars(text) > 0, bytes);
+        } catch (BadRequestException ex) {
+            throw ex;
         } catch (IOException | RuntimeException ex) {
             throw new BadRequestException("Could not read this Word file");
         }
+    }
+
+    private static String capText(String text) {
+        if (text.length() > MAX_TEXT_CHARS) throw new BadRequestException("The file has too much text");
+        return text;
     }
 
     private static long visibleChars(String text) {
