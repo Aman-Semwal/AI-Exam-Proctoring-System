@@ -64,7 +64,13 @@ SPRING_DATA_REDIS_PASSWORD=<redis-password>
 JWT_SECRET=<strong-random-secret>
 JWT_EXPIRATION_MS=900000
 AI_SERVICE_URL=http://ai-service:8000
+# Optional: lets bulk question upload read files that aren't in the template format
+GEMINI_API_KEY=
 ```
+
+Uploaded documents (bulk question upload and user bulk import) are virus-scanned by ClamAV.
+`docker-compose` runs the `clamav` service and turns scanning on; for a plain local run it is off
+unless you set `CLAMAV_ENABLED=true` and point `CLAMAV_HOST` at a running ClamAV daemon.
 
 ## Running with Docker
 

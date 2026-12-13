@@ -6,9 +6,11 @@ import {
   FaTrash,
   FaTimes,
   FaClipboardList,
+  FaFileUpload,
 } from "react-icons/fa";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../services/api";
+import BulkUploadDialog from "../../components/questions/bulk/BulkUploadDialog";
 
 export default function QuestionBank() {
   const navigate = useNavigate();
@@ -33,6 +35,8 @@ export default function QuestionBank() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [deleteQuestion, setDeleteQuestion] = useState(null);
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [questionsReloadKey, setQuestionsReloadKey] = useState(0);
 
   // Question form
   const [questionType, setQuestionType] = useState("MCQ");
@@ -141,7 +145,7 @@ export default function QuestionBank() {
     };
 
     fetchQuestions();
-  }, [selectedExamId]);
+  }, [selectedExamId, questionsReloadKey]);
 
   // --------------------------------------------------
   // Reset form
@@ -532,7 +536,7 @@ export default function QuestionBank() {
     <div className="min-h-screen bg-[#090a0f] text-slate-100">
       {/* Header */}
       <header className="border-b border-white/7 bg-[#0d0f17]">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               onClick={() =>
@@ -559,14 +563,25 @@ export default function QuestionBank() {
             </div>
           </div>
 
-          <button
-            onClick={openCreateModal}
-            disabled={!selectedExamId}
-            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-2 transition"
-          >
-            <FaPlus size={11} />
-            Add Question
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsBulkOpen(true)}
+              disabled={!selectedExamId}
+              className="bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-2 transition"
+            >
+              <FaFileUpload size={11} />
+              Bulk Upload
+            </button>
+
+            <button
+              onClick={openCreateModal}
+              disabled={!selectedExamId}
+              className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-2 transition"
+            >
+              <FaPlus size={11} />
+              Add Question
+            </button>
+          </div>
         </div>
       </header>
 
@@ -830,6 +845,20 @@ export default function QuestionBank() {
           )}
         </div>
       </main>
+
+      {/* Bulk upload */}
+      {isBulkOpen && selectedExamId && (
+        <BulkUploadDialog
+          examId={selectedExamId}
+          examTitle={selectedExam?.title}
+          onClose={() => setIsBulkOpen(false)}
+          onSaved={(count) => {
+            setIsBulkOpen(false);
+            setMessage(`${count} question${count === 1 ? "" : "s"} added.`);
+            setQuestionsReloadKey((k) => k + 1);
+          }}
+        />
+      )}
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
